@@ -5,7 +5,7 @@ matching officers, calculating working days, and computing daily repayment analy
 
 import re
 import calendar
-from datetime import datetime
+from datetime import datetime, timedelta
 import pandas as pd
 import requests
 from io import BytesIO, StringIO
@@ -99,7 +99,11 @@ def auto_detect_columns(df):
     """
     cols = list(df.columns)
     
-    date_col = next((c for c in cols if re.search(r'transaction\s*date|txn\s*date|date', str(c), re.I)), None)
+    date_col = (
+        next((c for c in cols if re.search(r'transaction\s*date|txn\s*date', str(c), re.I)), None)
+        or next((c for c in cols if re.search(r'\bdate\b', str(c), re.I) and not re.search(r'created|report|oc', str(c), re.I)), None)
+        or next((c for c in cols if re.search(r'date', str(c), re.I)), None)
+    )
     officer_col = next((c for c in cols if re.search(r'receipted\s*by|collected\s*by|officer|collector', str(c), re.I)), None)
     amount_col = next((c for c in cols if re.search(r'repayments?|amount|collected|paid', str(c), re.I)), None)
     contract_col = next((c for c in cols if re.search(r'account\s*id|contract.*no|contract|agreement|loan.*no|loan.*id|acc.*no', str(c), re.I)), None)
@@ -126,10 +130,19 @@ def clean_amount(val):
 
 def clean_date_str(val):
     if pd.isna(val) or val is None or str(val).strip() == '':
-        return datetime.now().strftime('%Y-%m-%d')
+        return ''
     if isinstance(val, (datetime, pd.Timestamp)):
         return val.strftime('%Y-%m-%d')
-    s = str(val).strip().split()[0].replace('/', '-')
+    if isinstance(val, (int, float)) and 20000 <= float(val) <= 80000:
+        return (datetime(1899, 12, 30) + timedelta(days=int(float(val)))).strftime('%Y-%m-%d')
+
+    raw_str = str(val).strip()
+    if re.match(r'^\d+(\.\d+)?$', raw_str):
+        num = float(raw_str)
+        if 20000 <= num <= 80000:
+            return (datetime(1899, 12, 30) + timedelta(days=int(num))).strftime('%Y-%m-%d')
+
+    s = raw_str.split()[0].replace('/', '-')
     
     # Check if YYYY-MM-DD
     match_ymd = re.match(r'^(\d{4})-(\d{1,2})-(\d{1,2})', s)
@@ -152,7 +165,7 @@ def clean_date_str(val):
             return dt.strftime('%Y-%m-%d')
     except Exception:
         pass
-    return datetime.now().strftime('%Y-%m-%d')
+    return ''
 
 
 def read_uploaded_file(uploaded_file):
